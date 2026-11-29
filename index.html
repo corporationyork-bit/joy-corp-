@@ -770,4 +770,7 @@ if(stillUnlocked())$('#lock').style.display='none';
 ['click','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{if($('#lock').style.display==='none')touchUL()},{passive:true}));
 nav();draw();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-</script></body></html>
+</script>
+<script src="tambahan.js"></script>
+</body>
+</html>
