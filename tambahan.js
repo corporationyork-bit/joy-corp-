@@ -1,6 +1,16 @@
-/* JOY CORPORATION - tambahan: SOP bisa diubah, produk foto/art, market lain */
+/* JOY CORPORATION - tambahan (versi perbaikan) */
 (function(){
 const DEFSOP='Resolusi tinggi (minimal 4 MP), tajam, cahaya bersih, komposisi rapi. Tanpa wajah orang nyata, merek, logo, teks, tanda air, karakter berhak cipta, atau nama seniman. Setiap gambar dalam satu set harus berbeda (sudut, komposisi, warna). Gaya komersial yang siap dipakai bisnis dan kreator. Tandai bahwa konten dibuat dengan bantuan AI. Judul, deskripsi, dan 25 kata kunci dalam bahasa Inggris.';
+
+/* Definisi opsi panjang produk (dipakai Setelan dan SOP) */
+const LEN_OPTS={
+ short:{label:'Pendek (5 bab)',prodRule:'Tulis produk dalam 5 bab yang padat dan praktis.'},
+ medium:{label:'Sedang (8 bab)',prodRule:'Tulis produk dalam 8 bab dengan contoh dan langkah praktis.'},
+ long:{label:'Panjang (12 bab)',prodRule:'Tulis produk dalam 12 bab, lengkap dengan contoh, checklist, dan template.'},
+ premium:{label:'Premium SOP (40+ hal.)',prodRule:'Tulis produk premium 40+ halaman: 10 modul, 6 worksheet, contoh, template, checklist, dan FAQ.'}
+};
+Object.keys(LEN_OPTS).forEach(k=>{LEN_OPTS[k]._d=LEN_OPTS[k].prodRule});
+
 S.sopTxt=S.sopTxt||{};S.work.kind=S.work.kind||'digital';
 S.markets=S.markets||[
  {n:'Adobe Stock',u:'https://contributor.stock.adobe.com/',k:'foto'},
@@ -10,26 +20,49 @@ S.markets=S.markets||[
  {n:'Etsy',u:'https://www.etsy.com/sell',k:'both'},
  {n:'Creative Market',u:'https://creativemarket.com/sell',k:'both'},
  {n:'Lemon Squeezy',u:'https://app.lemonsqueezy.com/',k:'digital'}];
+
 const valid=u=>/^https?:\/\/[^\s"'<>]+$/i.test(u||'');
 const linksOf=a=>[].concat(a.link?[{n:'Gumroad',u:a.link}]:[],a.links||[]).filter(x=>valid(x.u));
 const fotoSop=()=>S.sopTxt.foto||DEFSOP;
-const applySop=()=>{for(const k in LEN_OPTS){if(!LEN_OPTS[k]._d)LEN_OPTS[k]._d=LEN_OPTS[k].prodRule;LEN_OPTS[k].prodRule=S.sopTxt[k]||LEN_OPTS[k]._d}};
+const applySop=()=>{for(const k in LEN_OPTS){LEN_OPTS[k].prodRule=S.sopTxt[k]||LEN_OPTS[k]._d}};
 applySop();
+
+/* Dipanggil dari SYSP di index.html: menyisipkan SOP owner ke prompt produksi digital */
+window.sopNote=function(){
+ const k=(S.len&&S.len!=='auto_research')?S.len:'premium';
+ const t=S.sopTxt[k];
+ return t?'\n\nOWNER SOP (wajib dipatuhi):\n'+t:'';
+};
 
 /* ---- Request: pilihan jenis produk ---- */
 const _req=request;
-request=function(m){_req(m);
+request=function(m){
+ _req(m);
  const man=[].slice.call(m.children).find(x=>/Request manual/.test(x.textContent));
- const kc=el('div','card');kc.append(el('b',null,'Jenis produk'),el('div','mut','Pilihan ini dipakai oleh WORKING dan Request manual.'));
+ const kc=el('div','card');
+ kc.append(el('b',null,'Jenis produk'),el('div','mut','Pilihan ini dipakai oleh WORKING dan Request manual.'));
  const kr=el('div','row');kr.style.margin='8px 0';
- [['digital','Produk digital'],['foto','Produk foto/art']].forEach(([k,l])=>{const b=el('button','btn sm'+(S.work.kind===k?'':' alt'),l);b.disabled=wk.run||busy;b.onclick=()=>{S.work.kind=k;save();draw()};kr.append(b)});
+ [['digital','Produk digital'],['foto','Produk foto/art']].forEach(([k,l])=>{
+  const b=el('button','btn sm'+(S.work.kind===k?'':' alt'),l);
+  b.disabled=wk.run||busy;
+  b.onclick=()=>{S.work.kind=k;save();draw()};
+  kr.append(b)});
  kc.append(kr);
- if(S.work.kind==='foto'){kc.append(el('div','mut','Jumlah gambar per set (1 sampai 12):'));const nf=el('input');nf.type='number';nf.inputMode='numeric';nf.min=1;nf.max=12;nf.value=S.work.nfoto||6;nf.onchange=()=>{S.work.nfoto=Math.max(1,Math.min(12,parseInt(nf.value)||6));nf.value=S.work.nfoto;save()};kc.append(nf)}
- if(man){m.insertBefore(kc,man);const ta=man.querySelector('textarea');if(ta&&S.work.kind==='foto')ta.placeholder='Tulis tema foto/art, mis. "cozy autumn coffee shop flat lay"'}else m.append(kc);
+ if(S.work.kind==='foto'){
+  kc.append(el('div','mut','Jumlah gambar per set (1 sampai 12):'));
+  const nf=el('input');nf.type='number';nf.inputMode='numeric';nf.min=1;nf.max=12;nf.value=S.work.nfoto||6;
+  nf.onchange=()=>{S.work.nfoto=Math.max(1,Math.min(12,parseInt(nf.value)||6));nf.value=S.work.nfoto;save()};
+  kc.append(nf)}
+ if(man){
+  m.insertBefore(kc,man);
+  const ta=man.querySelector('textarea');
+  if(ta&&S.work.kind==='foto')ta.placeholder='Tulis tema foto/art, mis. "cozy autumn coffee shop flat lay"';
+ }else m.append(kc);
 };
 
 /* ---- Produksi foto/art ---- */
 const imgUrl=(p,i)=>'https://image.pollinations.ai/prompt/'+encodeURIComponent(p+', ultra high resolution, professional quality, no text, no logo, no watermark')+'?width=2688&height=1792&nologo=true&seed='+((Date.now()%100000)+i*977);
+
 async function produceFoto(r){
  const n=Math.max(1,Math.min(12,S.work.nfoto||6)),sop=fotoSop(),pf=wk.run?'WORKING | ':'',t=r.slice(0,45);
  logAdd('Sistem','Produk foto/art dimulai: '+r.slice(0,50)+' ('+n+' gambar)');
@@ -48,43 +81,84 @@ async function produceFoto(r){
  const kw=(j.keywords||[]).map(String).slice(0,30),title=String(j.title||r).slice(0,70);
  const info='Title: '+title+'\nSubtitle: '+(j.sub||'')+'\nKeywords: '+kw.join(', ')+'\nDescription: '+(j.desc||'')+'\n\nPrompts:\n'+pr.map((x,i)=>(i+1)+'. '+x).join('\n');
  setMsg(pf+t+' | Tahap 3/4: Kontrol kualitas...',60);
- const qa=await aiR(SYS('qa'),[{role:'user',parts:[{text:'Kritik ketat set foto/art ini terhadap SOP owner dan kebijakan marketplace umum (tanpa wajah orang nyata, merek, logo, teks, karakter berhak cipta; gambar saling berbeda; metadata jelas; klaim berlebihan).\nSOP:\n'+sop+'\n\nSet:\n'+info+'\n\nMulai dengan baris "SKOR: x/10", lalu daftar masalah dalam Bahasa Indonesia, lalu RINGKASAN INDONESIA maksimal 8 baris (isi set, pembeli, cara menjual).'}]}]);
+ const qa=await aiR(SYS('qa'),[{role:'user',parts:[{text:'Kritik ketat set foto/art ini terhadap SOP owner dan kebijakan marketplace umum (tanpa wajah orang nyata, merek, logo, teks, karakter berhak cipta; gambar saling berbeda; metadata jelas; klaim berlebihan).\nSOP:\n'+sop+'\n\nSet:\n'+info+'\n\nMulai dengan baris "SKOR: x/10", lalu daftar masalah dalam Bahasa Indonesia, lalu RINGKASAN INDONESIA maksimal 8 baris (isi set, pembeli, cara menjual). Catatan: QA ini hanya membaca prompt, tidak melihat gambar.'}]}]);
  const sk=(qa.match(/SKOR:\s*([\d.]+)\/10/i)||[])[1]||'-',pc=parseFloat(j.price);
- setMsg(pf+t+' | Tahap 4/4: Membuat gambar dan menyimpan...',90);
+ setMsg(pf+t+' | Tahap 4/4: Menyimpan set...',90);
  S.assets.unshift({id:Date.now(),kind:'foto',title:title,date:hari(),skor:sk,lengthMode:'Foto/Art, '+pr.length+' gambar',imgs:pr.map((x,i)=>imgUrl(x,i)),riset:riset,produk:qa,final:info,gr:{title:title,sub:String(j.sub||''),bullets:[],price:pc>0?pc:9.99,desc:String(j.desc||'')},marketing:'Keywords:\n'+kw.join(', '),ringkas:qa,ok:false,link:''});
- save();logAdd(DIV.qa[0],'Skor QA '+sk+'/10 untuk set foto: '+title);logAdd('Sistem','Set foto/art masuk tab Aset: '+title);
+ save();
+ logAdd(DIV.qa[0],'Skor QA '+sk+'/10 untuk set foto: '+title);
+ logAdd('Sistem','Set foto/art masuk tab Aset: '+title);
 }
+
 const _prod=produce;
 produce=async function(r){return S.work.kind==='foto'?produceFoto(r):_prod(r)};
+
 const _aiR=aiR;
 aiR=function(sys,c){
- if(S.work.kind==='foto'&&c&&c[0]&&c[0].parts&&/pilih 1 ide produk digital baru/.test(c[0].parts[0].text))
+ if(S.work.kind==='foto'&&c&&c[0]&&c[0].parts&&/pilih 1 ide produk digital baru/.test(c[0].parts[0].text)){
   c=[{role:'user',parts:[{text:c[0].parts[0].text.replace('pilih 1 ide produk digital baru','pilih 1 ide set foto atau art stok (tema visual untuk marketplace foto) baru')}]}];
- return _aiR(sys,c)};
+ }
+ return _aiR(sys,c);
+};
 
 /* ---- Aset: foto, market, link ---- */
-function fotoBtn(a){const b=el('button','btn sm','Foto (.jpg)');b.onclick=async()=>{b.disabled=true;let i=0;for(const u of a.imgs||[]){i++;b.textContent='Mengunduh '+i+'/'+a.imgs.length;try{dlb(slug(a.title)+'-'+i+'.jpg',await(await fetch(u)).blob())}catch(e){window.open(u,'_blank')}await sleep(500)}dlf(slug(a.title)+'-metadata.txt',a.final||'');b.disabled=false;b.textContent='Foto (.jpg)'};return b}
+function fotoBtn(a){
+ const b=el('button','btn sm','Foto (.jpg)');
+ b.onclick=async()=>{
+  b.disabled=true;let i=0;
+  for(const u of a.imgs||[]){
+   i++;b.textContent='Mengunduh '+i+'/'+a.imgs.length;
+   try{dlb(slug(a.title)+'-'+i+'.jpg',await(await fetch(u)).blob())}catch(e){window.open(u,'_blank')}
+   await sleep(500);
+  }
+  dlf(slug(a.title)+'-metadata.txt',a.final||'');
+  b.disabled=false;b.textContent='Foto (.jpg)';
+ };
+ return b;
+}
 const MK={};
 const _aset=aset;
-aset=function(m){_aset(m);
+aset=function(m){
+ _aset(m);
  [].slice.call(m.children).filter(x=>x.classList.contains('card')).forEach((c,i)=>{
   const a=S.assets[i];if(!a)return;
   const bar=c.querySelector('.row');if(!bar)return;
-  const mb=el('button','btn sm'+(MK[a.id]?'':' alt'),'Market');mb.onclick=()=>{MK[a.id]=!MK[a.id];draw()};bar.append(mb);
+  const mb=el('button','btn sm'+(MK[a.id]?'':' alt'),'Market');
+  mb.onclick=()=>{MK[a.id]=!MK[a.id];draw()};
+  bar.append(mb);
   if(MK[a.id]){
-   const pn=el('div');pn.append(el('div','mut','Langkah: 1) Unduh file di tombol Download. 2) Buka market di bawah dan unggah. 3) Kembali ke sini dan tekan Tambah link market lain.'));
+   const pn=el('div');
+   pn.append(el('div','mut','Langkah: 1) Unduh file di tombol Download. 2) Buka market di bawah dan unggah. 3) Kembali ke sini dan tekan Tambah link market lain.'));
    const kd=a.kind==='foto'?'foto':'digital';
-   S.markets.filter(x=>x.k==='both'||x.k===kd).forEach(x=>{const b=el('a','btn sm','Buka '+x.n);b.href=x.u;b.target='_blank';b.rel='noopener';b.style.cssText='display:inline-block;text-decoration:none;margin:4px 6px 4px 0';pn.append(b)});
+   S.markets.filter(x=>x.k==='both'||x.k===kd).forEach(x=>{
+    const b=el('a','btn sm','Buka '+x.n);b.href=x.u;b.target='_blank';b.rel='noopener';
+    b.style.cssText='display:inline-block;text-decoration:none;margin:4px 6px 4px 0';pn.append(b)});
    if(a.kind==='foto')pn.append(el('div','mut','Foto buatan AI: tiap market stok punya aturan sendiri (mis. wajib label AI, atau tidak menerima). Baca aturan kontributornya sebelum unggah.'));
-   bar.after(pn)}
+   bar.after(pn);
+  }
   if(a.kind==='foto'){
    const im=c.querySelector('img');if(im&&a.imgs&&a.imgs[0])im.src=a.imgs[0];
    c.querySelectorAll('button').forEach(x=>{if(x.textContent==='Produk (PDF)')x.replaceWith(fotoBtn(a))});
-   if(OPEN[a.id]==='view'){const gd=el('div');gd.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0';(a.imgs||[]).forEach(u=>{const g=el('img');g.src=u;g.loading='lazy';g.alt='';g.style.cssText='width:100%;border-radius:6px';gd.append(g)});(MK[a.id]?bar.nextElementSibling:bar).after(gd)}
+   if(OPEN[a.id]==='view'){
+    const gd=el('div');gd.style.cssText='display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0';
+    (a.imgs||[]).forEach(u=>{const g=el('img');g.src=u;g.loading='lazy';g.alt='';g.style.cssText='width:100%;border-radius:6px';gd.append(g)});
+    (MK[a.id]?bar.nextElementSibling:bar).after(gd);
+   }
   }
-  (a.links||[]).forEach((x,j)=>{const d=el('div','mut','Dijual di '+x.n+': '+x.u+' ');const rm=el('button','btn alt sm','Hapus');rm.onclick=()=>{a.links.splice(j,1);save();draw()};d.append(rm);c.append(d)});
+  (a.links||[]).forEach((x,j)=>{
+   const d=el('div','mut','Dijual di '+x.n+': '+x.u+' ');
+   const rm=el('button','btn alt sm','Hapus');
+   rm.onclick=()=>{a.links.splice(j,1);save();draw()};
+   d.append(rm);c.append(d);
+  });
   const lk=el('button','btn alt sm','Tambah link market lain');
-  lk.onclick=()=>{const n=prompt('Nama market (mis. Adobe Stock):');if(!n||!n.trim())return;const v=prompt('Tempel link produk di '+n.trim()+':');if(!v||!valid(v.trim()))return alert('Link harus diawali https://');(a.links=a.links||[]).push({n:n.trim(),u:v.trim()});logAdd('Pemasaran & Penjualan','Link '+n.trim()+' ditambahkan: '+a.title);save();draw()};
+  lk.onclick=()=>{
+   const n=prompt('Nama market (mis. Adobe Stock):');if(!n||!n.trim())return;
+   const v=prompt('Tempel link produk di '+n.trim()+':');
+   if(!v||!valid(v.trim()))return alert('Link harus diawali https://');
+   (a.links=a.links||[]).push({n:n.trim(),u:v.trim()});
+   logAdd('Pemasaran & Penjualan','Link '+n.trim()+' ditambahkan: '+a.title);save();draw();
+  };
   c.append(lk);
  });
 };
@@ -93,35 +167,70 @@ aset=function(m){_aset(m);
 publikTab=function(m){
  m.append(el('h3','stick','Public Products'));
  const L=S.assets.filter(a=>linksOf(a).length);
- if(!L.length){const c=el('div','card');c.append(el('div','mut','No public products yet. Add the store link in the "Aset" tab.'));m.append(c);return}
- L.forEach(a=>{const g=gFor(a),c=el('div','card pub'),im=el('img');im.src=(a.kind==='foto'&&a.imgs&&a.imgs[0])||coverUrl(a);im.alt='Product cover';c.append(im,el('b',null,g.title));
+ if(!L.length){
+  const c=el('div','card');c.append(el('div','mut','No public products yet. Add the store link in the "Aset" tab.'));
+  m.append(c);return;
+ }
+ L.forEach(a=>{
+  const g=gFor(a),c=el('div','card pub'),im=el('img');
+  im.src=(a.kind==='foto'&&a.imgs&&a.imgs[0])||coverUrl(a);im.alt='Product cover';
+  c.append(im,el('b',null,g.title));
   if(g.price)c.append(el('div',null,'Price: $'+g.price));
-  linksOf(a).forEach(x=>{const l=el('a','btn sm','Buy on '+x.n);l.href=x.u;l.target='_blank';l.rel='noopener';l.style.cssText='display:inline-block;text-decoration:none;margin:8px 6px 0 0';c.append(l)});
-  m.append(c)});
+  linksOf(a).forEach(x=>{
+   const l=el('a','btn sm','Buy on '+x.n);l.href=x.u;l.target='_blank';l.rel='noopener';
+   l.style.cssText='display:inline-block;text-decoration:none;margin:8px 6px 0 0';c.append(l);
+  });
+  m.append(c);
+ });
 };
 
 /* ---- Setelan: SOP dan market ---- */
-let SEL='sop';
+let SEL='auto';
 function sopCard(m){
- const c=el('div','card');c.append(el('b',null,'SOP produksi (bisa diubah)'),el('div','mut','Pilih jenis, ubah teks SOP, lalu Simpan. AI memakai SOP ini saat produksi. Reset mengembalikan teks bawaan.'));
- const sel=el('select');Object.keys(LEN_OPTS).forEach(k=>sel.append(new Option('Digital: '+LEN_OPTS[k].label,k)));sel.append(new Option('Foto/Art','foto'));sel.value=SEL;
+ const c=el('div','card');
+ c.append(el('b',null,'SOP produksi (bisa diubah)'),el('div','mut','Pilih jenis, ubah teks SOP, lalu Simpan. AI memakai SOP ini saat produksi. Reset mengembalikan teks bawaan.'));
+ const sel=el('select');
+ Object.keys(LEN_OPTS).forEach(k=>sel.append(new Option('Digital: '+LEN_OPTS[k].label,k)));
+ sel.append(new Option('Foto/Art','foto'));
+ sel.value=SEL==='auto'?'premium':SEL;
  const ta=el('textarea');ta.style.minHeight='170px';
  const def=k=>k==='foto'?DEFSOP:LEN_OPTS[k]._d;
- const load=()=>{SEL=sel.value;ta.value=S.sopTxt[SEL]||def(SEL)};sel.onchange=load;load();
+ const load=()=>{SEL=sel.value;ta.value=S.sopTxt[SEL]||def(SEL)};
+ sel.onchange=load;load();
  const row=el('div','row'),sv=el('button','btn','Simpan SOP'),rs=el('button','btn alt','Reset bawaan');
- sv.onclick=()=>{const v=ta.value.trim();if(!v||v===def(SEL))delete S.sopTxt[SEL];else S.sopTxt[SEL]=v;applySop();save();alert('SOP disimpan.')};
+ sv.onclick=()=>{
+  const v=ta.value.trim();
+  if(!v||v===def(SEL))delete S.sopTxt[SEL];else S.sopTxt[SEL]=v;
+  applySop();save();alert('SOP disimpan.');
+ };
  rs.onclick=()=>{delete S.sopTxt[SEL];applySop();save();load()};
- row.append(sv,rs);c.append(sel,ta,row);
- const lp=[].slice.call(m.children).find(x=>/^Panjang produk/.test(x.textContent));lp?lp.after(c):m.append(c);
+ row.append(sv,rs);
+ c.append(sel,ta,row);
+ const lp=[].slice.call(m.children).find(x=>/^Panjang produk/.test(x.textContent));
+ lp?lp.after(c):m.append(c);
 }
 function mkCard(m){
- const c=el('div','card');c.append(el('b',null,'Marketplace penjualan'),el('div','mut','Tempat menjual foto/art dan produk digital. Tampil sebagai tombol Market di tab Aset. Baca aturan konten AI tiap platform sebelum unggah.'));
- S.markets.forEach(x=>{const r=el('div','card');r.append(el('b',null,x.n+' | '+({foto:'Foto/Art',digital:'Digital',both:'Semua'}[x.k]||'Semua')),el('div','mut',x.u));const d=el('button','btn alt sm','Hapus');d.onclick=()=>{if(confirm('Hapus '+x.n+'?')){S.markets=S.markets.filter(y=>y!==x);save();draw()}};r.append(d);c.append(r)});
- const n=el('input');n.placeholder='Nama market';const u=el('input');u.type='url';u.placeholder='Alamat halaman unggah (https://...)';
- const k=el('select');[['foto','Foto/Art'],['digital','Produk digital'],['both','Semua']].forEach(([v,l])=>k.append(new Option(l,v)));
- const ad=el('button','btn','Tambah market');ad.onclick=()=>{if(!n.value.trim()||!valid(u.value.trim()))return alert('Isi nama dan alamat yang diawali https://');S.markets.push({n:n.value.trim(),u:u.value.trim(),k:k.value});save();draw()};
+ const c=el('div','card');
+ c.append(el('b',null,'Marketplace penjualan'),el('div','mut','Tempat menjual foto/art dan produk digital. Tampil sebagai tombol Market di tab Aset. Baca aturan konten AI tiap platform sebelum unggah.'));
+ S.markets.forEach(x=>{
+  const r=el('div','card');
+  r.append(el('b',null,x.n+' | '+({foto:'Foto/Art',digital:'Digital',both:'Semua'}[x.k]||'Semua')),el('div','mut',x.u));
+  const d=el('button','btn alt sm','Hapus');
+  d.onclick=()=>{if(confirm('Hapus '+x.n+'?')){S.markets=S.markets.filter(y=>y!==x);save();draw()}};
+  r.append(d);c.append(r);
+ });
+ const n=el('input');n.placeholder='Nama market';
+ const u=el('input');u.type='url';u.placeholder='Alamat halaman unggah (https://...)';
+ const k=el('select');
+ [['foto','Foto/Art'],['digital','Produk digital'],['both','Semua']].forEach(([v,l])=>k.append(new Option(l,v)));
+ const ad=el('button','btn','Tambah market');
+ ad.onclick=()=>{
+  if(!n.value.trim()||!valid(u.value.trim()))return alert('Isi nama dan alamat yang diawali https://');
+  S.markets.push({n:n.value.trim(),u:u.value.trim(),k:k.value});save();draw();
+ };
  c.append(n,u,k,ad);
- const g=[].slice.call(m.children).find(x=>/^Gumroad \(eksperimen/.test(x.textContent));g?g.before(c):m.append(c);
+ const g=[].slice.call(m.children).find(x=>/^Gumroad \(eksperimen/.test(x.textContent));
+ g?g.before(c):m.append(c);
 }
 const _set=setelan;
 setelan=function(m){_set(m);sopCard(m);mkCard(m)};
