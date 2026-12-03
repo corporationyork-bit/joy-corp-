@@ -1,4 +1,4 @@
-/* JOY CORPORATION - tambahan (versi lengkap, dengan pemeriksaan gambar) */
+/* JOY CORPORATION - tambahan (versi lengkap, pemeriksaan gambar berbasis hash) */
 (function(){
 const DEFSOP='Resolusi tinggi (minimal 4 MP), tajam, cahaya bersih, komposisi rapi. Tanpa wajah orang nyata, merek, logo, teks, tanda air, karakter berhak cipta, atau nama seniman. Setiap gambar dalam satu set harus berbeda (sudut, komposisi, warna). Gaya komersial yang siap dipakai bisnis dan kreator. Tandai bahwa konten dibuat dengan bantuan AI. Judul, deskripsi, dan 25 kata kunci dalam bahasa Inggris.';
 
@@ -14,6 +14,7 @@ Object.keys(LEN_OPTS).forEach(k=>{LEN_OPTS[k]._d=LEN_OPTS[k].prodRule});
 S.sopTxt=S.sopTxt||{};
 S.work.kind=S.work.kind||'digital';
 S.cache=S.cache||{};
+S.badHash=S.badHash||[];
 S.markets=S.markets||[
  {n:'Adobe Stock',u:'https://contributor.stock.adobe.com/',k:'foto'},
  {n:'Shutterstock',u:'https://submit.shutterstock.com/',k:'foto'},
@@ -64,53 +65,70 @@ request=function(m){
  }else m.append(kc);
 };
 
-/* ---- Produksi foto/art + pemeriksaan gambar ---- */
+/* ---- Pemeriksaan gambar berbasis hash ---- */
 const imgUrl=(p,i,rt)=>'https://image.pollinations.ai/prompt/'+encodeURIComponent(p+', ultra high resolution, professional quality, no text, no logo, no watermark')+'?width=2688&height=1792&nologo=true&seed='+((Date.now()%100000)+i*977+(rt||0)*7919);
 
-/* Memeriksa satu gambar: ukuran, rasio, dan sidik pixel (untuk deteksi gambar yang sama) */
-function checkImg(u){
- return new Promise(res=>{
-  let done=false;
-  const fin=r=>{if(done)return;done=true;clearTimeout(to);res(r)};
-  const to=setTimeout(()=>fin({ok:false,why:'waktu habis saat dibuat (lebih dari 90 detik)',u:u}),90000);
-  const im=new Image();
-  im.onerror=()=>fin({ok:false,why:'gagal dimuat (kemungkinan kuota habis)',u:u});
-  im.onload=()=>{
-   const w=im.naturalWidth,h=im.naturalHeight;
-   if(!w||!h)return fin({ok:false,why:'gambar kosong',u:u});
-   if(w<1024)return fin({ok:false,why:'ukuran '+w+'x'+h+' terlalu kecil',u:u});
-   if(Math.abs((w/h)-1.5)>0.15)return fin({ok:false,why:'rasio '+w+'x'+h+' tidak sesuai',u:u});
-   let sig=null;
-   try{
-    const c=document.createElement('canvas');c.width=32;c.height=32;
-    const x=c.getContext('2d');x.drawImage(im,0,0,32,32);
-    const d=x.getImageData(0,0,32,32).data;let s='';
-    for(let i=0;i<d.length;i+=24)s+=d[i]+','+d[i+1]+','+d[i+2]+';';
-    sig=s;
-   }catch(e){sig=null}
-   fin({ok:true,w:w,h:h,sig:sig,u:u});
-  };
-  im.src=u;
+function dimsOf(b){
+ return new Promise((ok,no)=>{
+  const url=URL.createObjectURL(b);const im=new Image();
+  im.onload=()=>{ok({w:im.naturalWidth,h:im.naturalHeight});URL.revokeObjectURL(url)};
+  im.onerror=()=>{URL.revokeObjectURL(url);no(new Error('bukan gambar'))};
+  im.src=url;
  });
 }
-/* Memeriksa semua gambar satu per satu (tidak paralel, supaya tidak kena batas) */
+/* Ambil isi file gambar, hitung SHA-256 dan ukurannya. Gagal = err (belum bisa diperiksa). */
+async function checkImg(u){
+ try{
+  const r=await fetch(u);
+  if(!r.ok)return {u:u,err:'kode '+r.status};
+  const b=await r.blob();
+  const dg=await crypto.subtle.digest('SHA-256',await b.arrayBuffer());
+  const hash=[...new Uint8Array(dg)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const dim=await dimsOf(b);
+  return {u:u,hash:hash,w:dim.w,h:dim.h,size:b.size};
+ }catch(e){return {u:u,err:String(e.message||e)}}
+}
+/* Menilai satu set dari hasil checkImg */
+function summarize(res){
+ S.badHash=S.badHash||[];
+ const cnt={};res.forEach(r=>{if(r.hash)cnt[r.hash]=(cnt[r.hash]||0)+1});
+ let gagal=false;const why=[];
+ res.forEach(r=>{
+  if(r.err)return;
+  if(r.hash&&(cnt[r.hash]>1||S.badHash.indexOf(r.hash)>=0)){r.bad=true;gagal=true}
+  else if(r.w&&r.w<1024){r.bad=true;gagal=true;why.push('ukuran '+r.w+'x'+r.h+' terlalu kecil')}
+ });
+ const dup=res.filter(r=>r.hash&&cnt[r.hash]>1).length;
+ if(dup)why.push(dup+' gambar identik dengan gambar lain (kemungkinan gambar peringatan kuota)');
+ const old=res.filter(r=>r.hash&&r.bad&&cnt[r.hash]<=1).length;
+ if(old)why.push(old+' gambar pernah ditandai gagal sebelumnya');
+ const belum=res.filter(r=>r.err).length;
+ if(belum)why.push(belum+' gambar belum bisa diperiksa isinya ('+res.find(r=>r.err).err+'). Periksa manual sebelum unggah');
+ res.forEach(r=>{if(r.bad&&r.hash&&S.badHash.indexOf(r.hash)<0)S.badHash.push(r.hash)});
+ if(S.badHash.length>300)S.badHash=S.badHash.slice(-300);
+ return {gagal:gagal,pesan:why.join('. ')||'Semua gambar lolos pemeriksaan ukuran dan keunikan.',hashes:res.map(r=>r.hash||null)};
+}
 async function cekSet(urls){
- const hasil=[];
+ const res=[];
  for(let i=0;i<urls.length;i++){
   if(wk.stop)throw new Error('STOP');
   setMsg((wk.run?'WORKING | ':'')+'Memeriksa gambar '+(i+1)+'/'+urls.length+'...',92);
-  hasil.push(await checkImg(urls[i]));
+  res.push(await checkImg(urls[i]));
  }
- const sigs=hasil.filter(r=>r.sig).map(r=>r.sig);
- const dup=sigs.filter((s,i)=>sigs.indexOf(s)!==i).length;
- const gagal=hasil.filter(r=>!r.ok);
- const belum=hasil.filter(r=>r.ok&&!r.sig).length;
- const ada=gagal.length>0||dup>0;
- const pesan=[];
- if(gagal.length)pesan.push(gagal.length+' gambar gagal: '+gagal.map(r=>r.why).filter((v,i,a)=>a.indexOf(v)===i).join('; '));
- if(dup)pesan.push(dup+' gambar sama persis dengan gambar lain (kemungkinan gambar peringatan kuota)');
- if(belum)pesan.push(belum+' gambar belum bisa diperiksa isinya (browser membatasi), tetap perlu dilihat manual');
- return {gagal:ada,pesan:pesan.join('. ')||'Semua gambar lolos pemeriksaan ukuran dan keunikan.'};
+ return summarize(res);
+}
+const RECHK={};
+async function recheckSet(a){
+ if(RECHK[a.id])return;RECHK[a.id]=1;
+ try{
+  const res=[];for(const u of a.imgs||[])res.push(await checkImg(u));
+  const s=summarize(res);
+  a.gagal=s.gagal;a.cekMsg=s.pesan;a.hashes=s.hashes;a.chk2=true;
+  if(a.gagal&&a.ok)a.ok=false;
+  save();
+  logAdd('Sistem',(a.gagal?'Set bermasalah (gambar peringatan): ':'Set lolos pemeriksaan: ')+a.title);
+ }catch(e){}
+ finally{delete RECHK[a.id];if(tab==='aset')draw()}
 }
 
 async function produceFoto(r){
@@ -138,7 +156,7 @@ async function produceFoto(r){
  const cek=await cekSet(urls);
  if(cek.gagal)logAdd(DIV.qa[0],'PERINGATAN gambar: '+cek.pesan);
  S.assets.unshift({id:Date.now(),kind:'foto',title:title,date:hari(),skor:sk,lengthMode:'Foto/Art, '+pr.length+' gambar',
-  prompts:pr,imgs:urls,gagal:cek.gagal,cekMsg:cek.pesan,riset:riset,produk:qa,final:info,
+  prompts:pr,imgs:urls,hashes:cek.hashes,gagal:cek.gagal,cekMsg:cek.pesan,chk2:true,riset:riset,produk:qa,final:info,
   gr:{title:title,sub:String(j.sub||''),bullets:[],price:pc>0?pc:9.99,desc:String(j.desc||'')},
   marketing:'Keywords:\n'+kw.join(', '),ringkas:qa,ok:false,link:''});
  save();
@@ -146,14 +164,14 @@ async function produceFoto(r){
  logAdd('Sistem',(cek.gagal?'Set foto/art GAGAL pemeriksaan gambar: ':'Set foto/art masuk tab Aset: ')+title);
 }
 
-/* Membuat ulang semua gambar dari prompt yang sama, dengan seed baru */
+/* Membuat ulang gambar dari prompt yang sama, dengan seed baru */
 async function regenFoto(a){
  const pr=a.prompts||[];if(!pr.length)throw new Error('Prompt set ini tidak tersimpan. Buat set baru.');
  const rt=(a.rt||0)+1;
  const urls=pr.map((x,i)=>imgUrl(x,i,rt));
  setMsg('Membuat ulang gambar: '+a.title.slice(0,40)+'...',80);
  const cek=await cekSet(urls);
- a.imgs=urls;a.rt=rt;a.gagal=cek.gagal;a.cekMsg=cek.pesan;
+ a.imgs=urls;a.rt=rt;a.hashes=cek.hashes;a.gagal=cek.gagal;a.cekMsg=cek.pesan;a.chk2=true;
  save();
  logAdd('Sistem',(cek.gagal?'Buat ulang masih bermasalah: ':'Buat ulang berhasil: ')+a.title+' ('+cek.pesan+')');
  setMsg('Selesai membuat ulang gambar.',100);
@@ -193,7 +211,9 @@ aset=function(m){
   const a=S.assets[i];if(!a)return;
   const bar=c.querySelector('.row');if(!bar)return;
 
-  /* Status gambar gagal: peringatan, kunci tombol berbahaya, tombol buat ulang */
+  /* Set foto lama diperiksa ulang sekali */
+  if(a.kind==='foto'&&!a.chk2&&a.imgs&&a.imgs.length)recheckSet(a);
+
   if(a.kind==='foto'&&a.gagal){
    const w=el('div');w.style.cssText='background:#fbe9e7;border:1px solid #c0392b;border-radius:8px;padding:8px;margin:6px 0';
    w.append(el('b',null,'GAMBAR GAGAL. Jangan dijual atau diunggah.'),el('div','mut',a.cekMsg||''));
@@ -208,11 +228,15 @@ aset=function(m){
    bar.append(rg);
    if(a.ok){a.ok=false;save()}
   }
+  if(a.kind==='foto'&&a.chk2&&!a.gagal&&a.cekMsg&&/belum bisa diperiksa/.test(a.cekMsg)){
+   c.insertBefore(el('div','mut','Peringatan: '+a.cekMsg),bar);
+  }
 
+  const blok=a.kind==='foto'&&a.gagal;
   const mb=el('button','btn sm'+(MK[a.id]?'':' alt'),'Market');
   mb.onclick=()=>{MK[a.id]=!MK[a.id];draw()};
-  if(!(a.kind==='foto'&&a.gagal))bar.append(mb);
-  if(MK[a.id]&&!(a.kind==='foto'&&a.gagal)){
+  if(!blok)bar.append(mb);
+  if(MK[a.id]&&!blok){
    const pn=el('div');
    pn.append(el('div','mut','Langkah: 1) Unduh file di tombol Download. 2) Buka market di bawah dan unggah. 3) Kembali ke sini dan tekan Tambah link market lain.'));
    const kd=a.kind==='foto'?'foto':'digital';
@@ -246,7 +270,7 @@ aset=function(m){
    (a.links=a.links||[]).push({n:n.trim(),u:v.trim()});
    logAdd('Pemasaran & Penjualan','Link '+n.trim()+' ditambahkan: '+a.title);save();draw();
   };
-  if(!(a.kind==='foto'&&a.gagal))c.append(lk);
+  if(!blok)c.append(lk);
  });
 };
 
