@@ -316,6 +316,43 @@ async function mesinSetujui(ep){
   alert(ep+' disetujui.');draw();
  }catch(e){alert('Gagal: '+e.message)}
 }
-
+/* ---- Pembagian tugas ke beberapa penyedia (hemat kuota) ---- */
+const ROUTE={
+ riset:['groq','hf','gemini','claude'],
+ produk:['gemini','groq','hf','claude'],
+ qa:['hf','groq','gemini','claude'],
+ marketing:['groq','gemini','hf','claude'],
+ finance:['gemini','groq','hf','claude']
+};
+const ROLE_OF=s=>{
+ s=String(s||'');
+ if(/Riset & Analisis|Head of Research/.test(s))return 'riset';
+ if(/Produk & Produksi|Lead Product|Product Creator/.test(s))return 'produk';
+ if(/Kontrol Kualitas|Quality Assurance/.test(s))return 'qa';
+ if(/Pemasaran & Penjualan|Chief Marketing/.test(s))return 'marketing';
+ if(/Finance|Head of Finance/.test(s))return 'finance';
+ return '';
+};
+const _ai0=ai0;
+ai0=async function(system,contents){
+ const role=ROLE_OF(system);
+ const order=ROUTE[role];
+ if(!order)return _ai0(system,contents);
+ const ks=S.keys.slice().sort((a,b)=>{
+  const ia=order.indexOf(a.pv),ib=order.indexOf(b.pv);
+  return (ia<0?99:ia)-(ib<0?99:ib);
+ });
+ const prev=S.active;let last=null;
+ try{
+  for(let i=0;i<ks.length;i++){
+   const k=ks[i];
+   if(i>0)logAdd('Sistem','Pindah ke '+PV[k.pv].n+' untuk '+role+' (penyedia sebelumnya gagal)');
+   S.active=k.id;
+   try{return await _ai0(system,contents)}
+   catch(e){last=e;if(e.message==='STOP')throw e}
+  }
+  throw last||new Error('Tidak ada kunci yang bisa dipakai.');
+ }finally{S.active=prev}
+};
 save();draw();
 })();
