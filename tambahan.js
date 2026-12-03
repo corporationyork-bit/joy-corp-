@@ -13,6 +13,7 @@ Object.keys(LEN_OPTS).forEach(k=>{LEN_OPTS[k]._d=LEN_OPTS[k].prodRule});
 
 S.sopTxt=S.sopTxt||{};
 S.work.kind=S.work.kind||'digital';
+S.cache=S.cache||{};
 S.markets=S.markets||[
  {n:'Adobe Stock',u:'https://contributor.stock.adobe.com/',k:'foto'},
  {n:'Shutterstock',u:'https://submit.shutterstock.com/',k:'foto'},
@@ -28,7 +29,7 @@ const fotoSop=()=>S.sopTxt.foto||DEFSOP;
 const applySop=()=>{for(const k in LEN_OPTS){LEN_OPTS[k].prodRule=S.sopTxt[k]||LEN_OPTS[k]._d}};
 applySop();
 
-/* Dipanggil dari SYSP di index.html (lihat catatan di bawah) */
+/* Dipanggil dari SYSP di index.html (lihat catatan) */
 window.sopNote=function(){
  const k=(S.len&&S.len!=='auto_research')?S.len:'premium';
  const t=S.sopTxt[k];
@@ -239,6 +240,62 @@ function mkCard(m){
 const _set=setelan;
 setelan=function(m){_set(m);sopCard(m);mkCard(m)};
 
+/* ---- Pembagian tugas ke beberapa penyedia (hemat kuota) ---- */
+const ROUTE={
+ riset:['groq','hf','gemini','claude'],
+ produk:['gemini','groq','hf','claude'],
+ qa:['hf','groq','gemini','claude'],
+ marketing:['groq','gemini','hf','claude'],
+ finance:['gemini','groq','hf','claude']
+};
+const ROLE_OF=s=>{
+ s=String(s||'');
+ if(/Riset & Analisis|Head of Research/.test(s))return 'riset';
+ if(/Produk & Produksi|Lead Product|Product Creator/.test(s))return 'produk';
+ if(/Kontrol Kualitas|Quality Assurance/.test(s))return 'qa';
+ if(/Pemasaran & Penjualan|Chief Marketing/.test(s))return 'marketing';
+ if(/Finance|Head of Finance/.test(s))return 'finance';
+ return '';
+};
+const _ai0=ai0;
+ai0=async function(system,contents){
+ const role=ROLE_OF(system);
+ const order=ROUTE[role];
+ if(!order)return _ai0(system,contents);
+ const ks=S.keys.slice().sort((a,b)=>{
+  const ia=order.indexOf(a.pv),ib=order.indexOf(b.pv);
+  return (ia<0?99:ia)-(ib<0?99:ib);
+ });
+ const prev=S.active;let last=null;
+ try{
+  for(let i=0;i<ks.length;i++){
+   const k=ks[i];
+   if(i>0)logAdd('Sistem','Pindah ke '+PV[k.pv].n+' untuk '+role+' (penyedia sebelumnya gagal)');
+   S.active=k.id;
+   try{return await _ai0(system,contents)}
+   catch(e){last=e;if(e.message==='STOP')throw e}
+  }
+  throw last||new Error('Tidak ada kunci yang bisa dipakai.');
+ }finally{S.active=prev}
+};
+
+/* ---- Lanjutkan tanpa mulai ulang: simpan jawaban AI yang sudah berhasil ---- */
+const _ai1=ai;
+const hashKey=s=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return 'c'+(h>>>0).toString(36)};
+ai=async function(system,contents){
+ const key=hashKey(system+'\u0001'+JSON.stringify(contents));
+ if(S.cache[key]!==undefined){
+  logAdd('Sistem','Memakai jawaban tersimpan, AI tidak dipanggil ulang.');
+  return S.cache[key];
+ }
+ const out=await _ai1(system,contents);
+ S.cache[key]=out;
+ const ks=Object.keys(S.cache);
+ if(ks.length>150)ks.slice(0,ks.length-150).forEach(k=>delete S.cache[k]);
+ save();
+ return out;
+};
+
 /* ---- Tab Mesin: status harian, token, dan persetujuan episode ---- */
 TABS.push(['mesin','Mesin']);
 const _draw2=draw;
@@ -316,43 +373,6 @@ async function mesinSetujui(ep){
   alert(ep+' disetujui.');draw();
  }catch(e){alert('Gagal: '+e.message)}
 }
-/* ---- Pembagian tugas ke beberapa penyedia (hemat kuota) ---- */
-const ROUTE={
- riset:['groq','hf','gemini','claude'],
- produk:['gemini','groq','hf','claude'],
- qa:['hf','groq','gemini','claude'],
- marketing:['groq','gemini','hf','claude'],
- finance:['gemini','groq','hf','claude']
-};
-const ROLE_OF=s=>{
- s=String(s||'');
- if(/Riset & Analisis|Head of Research/.test(s))return 'riset';
- if(/Produk & Produksi|Lead Product|Product Creator/.test(s))return 'produk';
- if(/Kontrol Kualitas|Quality Assurance/.test(s))return 'qa';
- if(/Pemasaran & Penjualan|Chief Marketing/.test(s))return 'marketing';
- if(/Finance|Head of Finance/.test(s))return 'finance';
- return '';
-};
-const _ai0=ai0;
-ai0=async function(system,contents){
- const role=ROLE_OF(system);
- const order=ROUTE[role];
- if(!order)return _ai0(system,contents);
- const ks=S.keys.slice().sort((a,b)=>{
-  const ia=order.indexOf(a.pv),ib=order.indexOf(b.pv);
-  return (ia<0?99:ia)-(ib<0?99:ib);
- });
- const prev=S.active;let last=null;
- try{
-  for(let i=0;i<ks.length;i++){
-   const k=ks[i];
-   if(i>0)logAdd('Sistem','Pindah ke '+PV[k.pv].n+' untuk '+role+' (penyedia sebelumnya gagal)');
-   S.active=k.id;
-   try{return await _ai0(system,contents)}
-   catch(e){last=e;if(e.message==='STOP')throw e}
-  }
-  throw last||new Error('Tidak ada kunci yang bisa dipakai.');
- }finally{S.active=prev}
-};
+
 save();draw();
 })();
