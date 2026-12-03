@@ -1,8 +1,8 @@
-/* JOY CORPORATION - tambahan (versi perbaikan) */
+/* JOY CORPORATION - tambahan (versi lengkap) */
 (function(){
 const DEFSOP='Resolusi tinggi (minimal 4 MP), tajam, cahaya bersih, komposisi rapi. Tanpa wajah orang nyata, merek, logo, teks, tanda air, karakter berhak cipta, atau nama seniman. Setiap gambar dalam satu set harus berbeda (sudut, komposisi, warna). Gaya komersial yang siap dipakai bisnis dan kreator. Tandai bahwa konten dibuat dengan bantuan AI. Judul, deskripsi, dan 25 kata kunci dalam bahasa Inggris.';
 
-/* Definisi opsi panjang produk (dipakai Setelan dan SOP) */
+/* Opsi panjang produk (dipakai Setelan dan SOP) */
 const LEN_OPTS={
  short:{label:'Pendek (5 bab)',prodRule:'Tulis produk dalam 5 bab yang padat dan praktis.'},
  medium:{label:'Sedang (8 bab)',prodRule:'Tulis produk dalam 8 bab dengan contoh dan langkah praktis.'},
@@ -11,7 +11,8 @@ const LEN_OPTS={
 };
 Object.keys(LEN_OPTS).forEach(k=>{LEN_OPTS[k]._d=LEN_OPTS[k].prodRule});
 
-S.sopTxt=S.sopTxt||{};S.work.kind=S.work.kind||'digital';
+S.sopTxt=S.sopTxt||{};
+S.work.kind=S.work.kind||'digital';
 S.markets=S.markets||[
  {n:'Adobe Stock',u:'https://contributor.stock.adobe.com/',k:'foto'},
  {n:'Shutterstock',u:'https://submit.shutterstock.com/',k:'foto'},
@@ -27,7 +28,7 @@ const fotoSop=()=>S.sopTxt.foto||DEFSOP;
 const applySop=()=>{for(const k in LEN_OPTS){LEN_OPTS[k].prodRule=S.sopTxt[k]||LEN_OPTS[k]._d}};
 applySop();
 
-/* Dipanggil dari SYSP di index.html: menyisipkan SOP owner ke prompt produksi digital */
+/* Dipanggil dari SYSP di index.html (lihat catatan di bawah) */
 window.sopNote=function(){
  const k=(S.len&&S.len!=='auto_research')?S.len:'premium';
  const t=S.sopTxt[k];
@@ -46,13 +47,15 @@ request=function(m){
   const b=el('button','btn sm'+(S.work.kind===k?'':' alt'),l);
   b.disabled=wk.run||busy;
   b.onclick=()=>{S.work.kind=k;save();draw()};
-  kr.append(b)});
+  kr.append(b);
+ });
  kc.append(kr);
  if(S.work.kind==='foto'){
   kc.append(el('div','mut','Jumlah gambar per set (1 sampai 12):'));
   const nf=el('input');nf.type='number';nf.inputMode='numeric';nf.min=1;nf.max=12;nf.value=S.work.nfoto||6;
   nf.onchange=()=>{S.work.nfoto=Math.max(1,Math.min(12,parseInt(nf.value)||6));nf.value=S.work.nfoto;save()};
-  kc.append(nf)}
+  kc.append(nf);
+ }
  if(man){
   m.insertBefore(kc,man);
   const ta=man.querySelector('textarea');
@@ -132,7 +135,8 @@ aset=function(m){
    const kd=a.kind==='foto'?'foto':'digital';
    S.markets.filter(x=>x.k==='both'||x.k===kd).forEach(x=>{
     const b=el('a','btn sm','Buka '+x.n);b.href=x.u;b.target='_blank';b.rel='noopener';
-    b.style.cssText='display:inline-block;text-decoration:none;margin:4px 6px 4px 0';pn.append(b)});
+    b.style.cssText='display:inline-block;text-decoration:none;margin:4px 6px 4px 0';pn.append(b);
+   });
    if(a.kind==='foto')pn.append(el('div','mut','Foto buatan AI: tiap market stok punya aturan sendiri (mis. wajib label AI, atau tidak menerima). Baca aturan kontributornya sebelum unggah.'));
    bar.after(pn);
   }
@@ -185,14 +189,14 @@ publikTab=function(m){
 };
 
 /* ---- Setelan: SOP dan market ---- */
-let SEL='auto';
+let SEL='premium';
 function sopCard(m){
  const c=el('div','card');
  c.append(el('b',null,'SOP produksi (bisa diubah)'),el('div','mut','Pilih jenis, ubah teks SOP, lalu Simpan. AI memakai SOP ini saat produksi. Reset mengembalikan teks bawaan.'));
  const sel=el('select');
  Object.keys(LEN_OPTS).forEach(k=>sel.append(new Option('Digital: '+LEN_OPTS[k].label,k)));
  sel.append(new Option('Foto/Art','foto'));
- sel.value=SEL==='auto'?'premium':SEL;
+ sel.value=SEL;
  const ta=el('textarea');ta.style.minHeight='170px';
  const def=k=>k==='foto'?DEFSOP:LEN_OPTS[k]._d;
  const load=()=>{SEL=sel.value;ta.value=S.sopTxt[SEL]||def(SEL)};
@@ -234,6 +238,84 @@ function mkCard(m){
 }
 const _set=setelan;
 setelan=function(m){_set(m);sopCard(m);mkCard(m)};
+
+/* ---- Tab Mesin: status harian, token, dan persetujuan episode ---- */
+TABS.push(['mesin','Mesin']);
+const _draw2=draw;
+draw=function(){
+ if(tab!=='mesin')return _draw2();
+ const m=$('#m');m.innerHTML='';mesinTab(m);
+};
+nav();
+const REPO2='corporationyork-bit/joycorporation';
+const TG2=["Prompt","Skrip","Audio","Editing","Animasi","Render","Caption","QC","Joy Finis"];
+function titik2(t){
+ let d=2,bad=-1;
+ if(t.disetujui)d=9;else if(t.status=='perlu_perbaikan'){d=8;bad=7}
+ else if(t.skor!=null)d=8;else if(t.status=='jadi')d=7;else if(t.status=='perlu_review'){d=1;bad=1}
+ const wrap=el('div','row');wrap.style.margin='6px 0';
+ for(let i=0;i<9;i++){
+  const s=el('span');s.title=TG2[i];
+  s.style.cssText='display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid #D5DEEA';
+  if(i<d)s.style.background='#2f7d4f';
+  if(i==bad)s.style.background='#c0392b';
+  wrap.append(s);
+ }
+ return wrap;
+}
+function mesinTab(m){
+ m.append(el('h3',null,'Mesin Harian'));
+ const st=el('div','card','Memeriksa mesin...');m.append(st);
+ let tk='';try{tk=localStorage.getItem('gh-token')||''}catch(e){}
+ const H={Accept:'application/vnd.github+json'};if(tk)H.Authorization='Bearer '+tk;
+ fetch('https://api.github.com/repos/'+REPO2+'/actions/workflows/harian.yml/runs?per_page=1',{headers:H})
+ .then(r=>{if(!r.ok)throw 0;return r.json()}).then(j=>{
+  const run=(j.workflow_runs||[])[0];
+  if(!run){st.textContent='Belum ada riwayat mesin.';return}
+  if(run.status!='completed'){st.textContent='Mesin sedang berjalan...';return}
+  const mnt=Math.round((Date.now()-new Date(run.updated_at))/60000);
+  st.textContent='Terakhir '+(run.conclusion=='success'?'berhasil':'gagal')+', '+mnt+' menit lalu.';
+ }).catch(()=>{st.textContent='Status mesin belum terbaca (batas akses GitHub).'});
+ const tb=el('button','btn alt sm','Atur token GitHub');
+ tb.onclick=()=>{
+  const v=prompt('Token GitHub (izin Contents: Read and write):');
+  if(v&&v.trim()){try{localStorage.setItem('gh-token',v.trim())}catch(e){}alert('Token tersimpan di HP ini.');draw()}
+ };
+ m.append(tb);
+ fetch('status.json?t='+Date.now()).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+  const L=(d.topik_terpakai||[]).slice().reverse();
+  if(!L.length){m.append(el('div','mut','Belum ada episode.'));return}
+  L.forEach(t=>{
+   const c=el('div','card');
+   c.append(el('b',null,t.ep+' · '+(t.topik||'')));
+   c.append(el('div','mut',(t.tanggal||'')+' · '+(t.disetujui?'Disetujui':(t.skor!=null?'Skor '+t.skor+'/10':(t.status||'')))));
+   c.append(titik2(t));
+   const row=el('div','row');
+   if(t.skor!=null&&!t.disetujui){const b=el('button','btn sm','Setujui');b.onclick=()=>mesinSetujui(t.ep);row.append(b)}
+   const nb=el('button','btn alt sm','Naskah');nb.onclick=()=>window.open('02_naskah/'+t.ep+'.md','_blank');
+   const vb=el('button','btn alt sm','Video');vb.onclick=()=>window.open('05_video/final/'+t.ep+'.mp4','_blank');
+   row.append(nb,vb);c.append(row);m.append(c);
+  });
+ }).catch(()=>m.append(el('div','mut','Data episode belum bisa dibaca.')));
+}
+async function mesinSetujui(ep){
+ let tk='';try{tk=localStorage.getItem('gh-token')||''}catch(e){}
+ if(!tk)return alert('Isi token GitHub dulu (tombol Atur token GitHub di tab Mesin).');
+ if(!confirm('Setujui '+ep+'?'))return;
+ const u='https://api.github.com/repos/'+REPO2+'/contents/status.json';
+ const H={Authorization:'Bearer '+tk,Accept:'application/vnd.github+json'};
+ try{
+  const g=await fetch(u,{headers:H});if(!g.ok)throw new Error('baca status.json gagal ('+g.status+')');
+  const j=await g.json();
+  const d=JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g,'')))));
+  const hit=(d.topik_terpakai||[]).find(x=>x.ep==ep);if(!hit)throw new Error('episode tidak ditemukan');
+  hit.disetujui=true;hit.tanggal_setujui=new Date().toISOString().slice(0,10);
+  const p=await fetch(u,{method:'PUT',headers:Object.assign({'Content-Type':'application/json'},H),
+   body:JSON.stringify({message:'setujui '+ep,content:btoa(unescape(encodeURIComponent(JSON.stringify(d,null,2)))),sha:j.sha})});
+  if(!p.ok)throw new Error('simpan gagal ('+p.status+')');
+  alert(ep+' disetujui.');draw();
+ }catch(e){alert('Gagal: '+e.message)}
+}
 
 save();draw();
 })();
